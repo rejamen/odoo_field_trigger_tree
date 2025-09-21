@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Odoo Field Trigger Tree</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="/static/styles.css">
+    <!-- D3.js -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <h3>Odoo Field Trigger Tree Visualization</h3>
+            <button class="btn btn-primary refresh-btn" onclick="loadTriggerTree()">
+                <i class="fas fa-sync-alt me-2"></i>Refresh Data
+            </button>
+        </div>
+        <div id="status" class="status">Loading trigger tree data...</div>
+        <div id="graph"></div>
+    </div>
+
+    <script>
+        let treeData = null;
+        
+        function loadTriggerTree() {
+            document.getElementById('status').textContent = 'Loading trigger tree data...';
+            
+            fetch('/api/trigger-tree')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        document.getElementById('status').textContent = 'No trigger tree data available. Send data from Odoo first.';
+                        return;
+                    }
+                    
+                    document.getElementById('status').style.display = 'none';
+                    treeData = data;
+                    renderHierarchicalTree(data);
+                })
+                .catch(error => {
+                    console.error('Error loading trigger tree:', error);
+                    document.getElementById('status').textContent = 'Error loading data: ' + error.message;
+                });
+        }
+        
+        function renderHierarchicalTree(data) {
+            // Clear previous graph
+            d3.select("#graph").selectAll("*").remove();
+            
+            const width = window.innerWidth;
+            const height = window.innerHeight - 100; // Leave space for header and controls
+            
+            const svg = d3.select("#graph")
+                .append("svg")
+                .attr("width", width)
+                .attr("height", height);
+            
+            const g = svg.append("g").attr("transform", "translate(40, 40)");
+            
+            // Convert trigger tree to hierarchical levels with proper connections
+            const {levels, connections} = convertToLevelsWithConnections(data.trigger_tree, data.source_field);
+            
+            // Calculate layout with more space
+            const levelWidth = (width - 160) / levels.length; // More margin for full screen
+            const itemHeight = 25; // Slightly more space between items
+            
+            // Draw level labels
+            levels.forEach((level, levelIndex) => {
+                const x = levelIndex * levelWidth + levelWidth / 2;
+                g.append("text")
+                    .attr("class", "level-label")
+                    .attr("x", x)
+                    .attr("y", 15)
+                    .text(level.label);
+            });
+            
+            // Create position map for all items
+            const itemPositions = new Map();
+            
+            levels.forEach((level, levelIndex) => {
+                const x = levelIndex * levelWidth + 80; // More left margin
+                
+                level.items.forEach((item, itemIndex) => {
+                    const y = 80 + (itemIndex * itemHeight); // More top margin
+                    
+                    itemPositions.set(item.id, {
+                        x: x,
+                        y: y,
+                        levelIndex: levelIndex,
+                        itemIndex: itemIndex
+                    });
+                    
+                    // Draw field circle
+                    g.append("circle")
+                        .attr("class", `field-circle ${item.type}`)
+                        .attr("cx", x - 10)
+                        .attr("cy", y)
+                        .attr("r", 3);
+                    
+                    // Draw field text
+                    g.append("text")
+                        .attr("class", `field-node ${item.type}`)
+                        .attr("x", x)
+                        .attr("y", y + 3)
+                        .text(item.name);
+                });
+            });
+            
+            // Draw connection lines
+            connections.forEach(conn => {
+                const sourcePos = itemPositions.get(conn.source);
+                const targetPos = itemPositions.get(conn.target);
+                
+                if (sourcePos && targetPos) {
+                    const sourceX = sourcePos.x + conn.sourceName.length * 6;
+                    const sourceY = sourcePos.y;
+                    const targetX = targetPos.x - 10;
+                    const targetY = targetPos.y;
+                    
+                    // Draw curved line
+                    const path = d3.path();
+                    const midX = (sourceX + targetX) / 2;
+                    
+                    path.moveTo(sourceX, sourceY);
+                    path.bezierCurveTo(
+                        midX, sourceY,
+                        midX, targetY,
+                        targetX, targetY
+                    );
+                    
+                    g.append("path")
+                        .attr("class", "connection-line")
+                        .attr("d", path.toString());
+                } else {
+                    console.warn('Missing position for connection:', conn);
+                }
+            });
+            
+            // Add zoom functionality
+            const zoom = d3.zoom()
+                .scaleExtent([0.5, 3])
+                .on("zoom", (event) => {
+                    g.attr("transform", 
+                        `translate(${20 + event.transform.x}, ${20 + event.transform.y}) scale(${event.transform.k})`);
+                });
+            
+            svg.call(zoom);
+        }
+        
+        function convertToLevelsWithConnections(triggerTree, sourceField) {
+            const levels = [];
+            const connections = [];
+            let idCounter = 0;
+            
+            // Level 0: Source Field
+            const sourceId = `source-${idCounter++}`;
+            levels.push({
+                label: "Source Field",
+                items: [{
+                    id: sourceId,
+                    name: sourceField || "Source",
+                    type: "source"
+                }]
+            });
+            
+            // Level 1: Direct Dependencies (root fields)
+            const rootFieldIds = {};
+            if (triggerTree.root && triggerTree.root.length > 0) {
+                const rootItems = triggerTree.root.map(field => {
+                    const fieldId = `root-${idCounter++}`;
+                    rootFieldIds[field] = fieldId;
+                    
+                    // Add connection from source to this root field
+                    connections.push({
+                        source: sourceId,
+                        target: fieldId,
+                        sourceName: sourceField || "Source"
+                    });
+                    
+                    return {
+                        id: fieldId,
+                        name: field,
+                        type: "target"
+                    };
+                });
+                
+                levels.push({
+                    label: "Direct Dependencies", 
+                    items: rootItems
+                });
+            }
+            
+            // Level 2: Relationship Fields (if any children exist)
+            const relationshipIds = {};
+            if (triggerTree.children && Object.keys(triggerTree.children).length > 0) {
+                const relationshipItems = [];
+                
+                Object.entries(triggerTree.children).forEach(([relName, relData]) => {
+                    const relId = `rel-${idCounter++}`;
+                    relationshipIds[relName] = relId;
+                    
+                    // Add connection from source to relationship
+                    connections.push({
+                        source: sourceId,
+                        target: relId,
+                        sourceName: sourceField || "Source"
+                    });
+                    
+                    relationshipItems.push({
+                        id: relId,
+                        name: relName,
+                        type: "relationship"
+                    });
+                });
+                
+                levels.push({
+                    label: "Relationships",
+                    items: relationshipItems
+                });
+                
+                // Level 3: Related Fields (fields affected through relationships)
+                const relatedItems = [];
+                Object.entries(triggerTree.children).forEach(([relName, relData]) => {
+                    const relId = relationshipIds[relName];
+                    
+                    if (relData.root) {
+                        relData.root.forEach(field => {
+                            const fieldId = `related-${idCounter++}`;
+                            
+                            // Add connection from relationship to related field
+                            connections.push({
+                                source: relId,
+                                target: fieldId,
+                                sourceName: relName
+                            });
+                            
+                            relatedItems.push({
+                                id: fieldId,
+                                name: field,
+                                type: "target",
+                                relationship: relName
+                            });
+                        });
+                    }
+                });
+                
+                if (relatedItems.length > 0) {
+                    levels.push({
+                        label: "Related Fields",
+                        items: relatedItems
+                    });
+                }
+            }
+            
+            return { levels, connections };
+        }
+        
+        // Load data on page load
+        window.addEventListener('load', loadTriggerTree);
+        
+        // Reload graph on window resize for responsive behavior
+        window.addEventListener('resize', () => {
+            if (treeData) {
+                renderHierarchicalTree(treeData);
+            }
+        });
+    </script>
+</body>
+</html>

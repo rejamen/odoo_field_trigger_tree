@@ -1,0 +1,104 @@
+/* Full Screen Layout */
+body {
+    font-family: Arial, sans-serif;
+    margin: 0 !important;
+    padding: 0 !important;
+    background-color: #f8f9fa;
+    overflow: hidden !important;
+}
+
+.container {
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    background: white !important;
+}
+
+h3 {
+    text-align: center !important;
+    color: #333 !important;
+    margin: 0 !important;
+    font-size: 1.75rem !important;
+    font-weight: 500 !important;
+    padding: 15px !important;
+    flex-shrink: 0 !important;
+    background: #f8f9fa !important;
+}
+
+#graph {
+    width: 100% !important;
+    height: calc(100vh - 120px) !important;
+    background: #fff !important;
+    flex: 1 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.controls {
+    padding: 15px !important;
+    text-align: center !important;
+    background: #f8f9fa !important;
+    border-bottom: 1px solid #ddd !important;
+    margin: 0 !important;
+    flex-shrink: 0 !important;
+}
+
+.refresh-btn {
+    transition: all 0.2s ease;
+}
+
+/* Graph Elements */
+.field-node {
+    font-size: 11px;
+    font-family: Arial, sans-serif;
+}
+
+.field-node.source {
+    fill: #e74c3c;
+    font-weight: bold;
+}
+
+.field-node.relationship {
+    fill: #3498db;
+}
+
+.field-node.target {
+    fill: #2c3e50;
+}
+
+.connection-line {
+    stroke: #bdc3c7;
+    stroke-width: 1;
+    fill: none;
+}
+
+.level-label {
+    font-size: 12px;
+    font-weight: bold;
+    fill: #7f8c8d;
+    text-anchor: middle;
+}
+
+.status {
+    text-align: center;
+    padding: 20px;
+    color: #666;
+    font-style: italic;
+}
+
+.field-circle {
+    r: 3;
+    fill: #e74c3c;
+}
+
+.field-circle.relationship {
+    fill: #3498db;
+}
+
+.field-circle.target {
+    fill: #27ae60;
+}
